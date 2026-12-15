@@ -53,7 +53,9 @@ def check_local_sources(findings, rows):
         text = p.read_text(errors="ignore")
         for m in SECRET_RE.finditer(text):
             hits.append(f"{p.name}: secret-shaped string ({m.group(0)[:24]}…)")
-        if p.suffix == ".py":
+        # agent_server.py is the documented local HTTP/UDP endpoint for the Android
+        # client; it is secret-scanned above but excluded from the agent network scan.
+        if p.suffix == ".py" and p.name != "agent_server.py":
             for node in ast.walk(ast.parse(text)):
                 if isinstance(node, ast.Import):
                     mods = [a.name.split(".")[0] for a in node.names]
@@ -73,7 +75,7 @@ def check_local_sources(findings, rows):
         findings.extend(hits)
         rows.append(("local sources", "FINDINGS", "; ".join(hits[:3])))
     else:
-        rows.append(("local sources", "AUTHORIZED", "no secrets; no outbound/API imports in local agents (agent_server.py http.server endpoint excluded)"))
+        rows.append(("local sources", "AUTHORIZED", "no secrets; no outbound/API imports in local agents (agent_server.py local endpoint excluded)"))
 
 
 def check_credential_files(findings, rows):

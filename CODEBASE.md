@@ -42,7 +42,7 @@ Supporting artifacts: `results/` (training logs, curves, weights, routes),
 | Android client | `android-app/` | Real signed APK (`agent-codebase.apk`) that connects to the server, lists agents, runs one, and shows output |
 | CLI shortcut | `python3 agent_codebase.py serve` | Starts the same server |
 
-Connect flow: start the server, open the app, tap **Connect** (emulator default `http://10.0.2.2:8765`; physical phone: `http://<computer-lan-ip>:8765` on the same trusted Wi-Fi), select an agent, tap **Run selected agent**. The server is unauthenticated by design; use trusted networks only. Full details: `android-app/README.md`.
+Connect flow: start the server, open the APK — it auto-connects by UDP LAN discovery (`Connect this agent` re-runs discovery; manual fallback: emulator `http://10.0.2.2:8765`, physical phone `http://<computer-lan-ip>:8765`) — then select an agent and tap **Run selected agent**. The server is unauthenticated by design; use trusted networks only. Full details: `android-app/README.md`.
 
 ## External locked codebases (public shallow clones in `external/`)
 

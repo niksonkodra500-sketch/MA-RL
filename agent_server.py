@@ -5,8 +5,9 @@ Agent Server — the endpoint the Android app (and any browser) connects to.
   python3 agent_server.py --port 9000 --host 127.0.0.1
 
 API (JSON):
-  GET  /api/health          {"ok": true, "agents": [...ids]}
+  GET  /api/health          {"ok": true, "service": "agent-codebase", "agents": [...ids]}
   GET  /api/agents          [{"id", "title", "kind", "access"}]
+  UDP  8766 (discovery)     send "AGENT_CODEBASE_DISCOVER_V1" -> {"service": "agent-codebase", "url": "http://<lan-ip>:8765"}
   POST /api/run             {"id": "alpha-stealth", "full": false} -> {"job": "<id>"}
   GET  /api/jobs/<id>       {"id", "agent", "status", "exit_code", "output" (tail)}
   GET  /api/jobs            [job summaries]
@@ -23,6 +24,7 @@ Terminal alternative: same agents, no server involved, via agent_codebase.py.
 
 import argparse
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -37,6 +39,70 @@ from agent_codebase import REGISTRY, by_id  # noqa: E402
 
 JOBS = {}
 LOCK = threading.Lock()
+
+SERVICE_NAME = "agent-codebase"
+DISCOVERY_MAGIC = b"AGENT_CODEBASE_DISCOVER_V1"
+DISCOVERY_PORT_DEFAULT = 8766
+
+
+def preferred_lan_ip():
+    """Best LAN IPv4 for phone URLs (no payload is sent for the UDP route probe)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("8.8.8.8", 80))
+            ip = probe.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM)
+        for info in infos:
+            ip = info[4][0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def discovery_responder(http_host, http_port, discovery_port):
+    """UDP LAN discovery: the APK broadcasts DISCOVERY_MAGIC and gets the HTTP URL back."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", discovery_port))
+        sock.settimeout(1.0)
+    except OSError as ex:
+        print(f"discovery responder disabled (UDP {discovery_port}: {ex})")
+        return
+    host_for_url = http_host if http_host not in ("0.0.0.0", "::", "") else preferred_lan_ip()
+    url = f"http://{host_for_url}:{http_port}"
+    print(f"discovery responder on UDP {discovery_port} -> {url}")
+    try:
+        while True:
+            try:
+                data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if DISCOVERY_MAGIC not in data:
+                continue
+            payload = {
+                "service": SERVICE_NAME,
+                "url": url,
+                "host": host_for_url,
+                "port": http_port,
+                "discovery_port": discovery_port,
+                "agents": [e["id"] for e in REGISTRY],
+            }
+            try:
+                sock.sendto(json.dumps(payload).encode(), addr)
+            except OSError:
+                pass
+    finally:
+        sock.close()
 
 
 def run_job(job_id, entry, full):
@@ -76,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/health":
-            self._json(200, {"ok": True, "agents": [e["id"] for e in REGISTRY]})
+            self._json(200, {"ok": True, "service": SERVICE_NAME, "agent_count": len(REGISTRY),
+                             "agents": [e["id"] for e in REGISTRY]})
         elif self.path == "/api/agents":
             self._json(200, [{"id": e["id"], "title": e["title"], "kind": e["kind"],
                                "access": e.get("access", "runnable")} for e in REGISTRY])
@@ -122,13 +189,25 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description="Agent server for the Android app")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--discovery-port", type=int, default=DISCOVERY_PORT_DEFAULT)
+    ap.add_argument("--no-discovery", action="store_true", help="disable UDP LAN discovery for the APK")
     args = ap.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"agent server listening on http://{args.host}:{args.port}  (no auth — trusted networks only)")
+    host_for_url = args.host if args.host not in ("0.0.0.0", "::", "") else preferred_lan_ip()
+    print(f"phone/browser URL: http://{host_for_url}:{args.port}")
+    print("APK: tap Connect this agent (same Wi-Fi/LAN discovery, or emulator 10.0.2.2)")
     print(f"agents: {[e['id'] for e in REGISTRY]}")
+    if not args.no_discovery:
+        threading.Thread(
+            target=discovery_responder,
+            args=(args.host, args.port, args.discovery_port),
+            daemon=True,
+        ).start()
     server.serve_forever()
 
 

@@ -7,7 +7,7 @@ Real compiled Android APK (`agent-codebase.apk`) that connects to `agent_server.
 1. Copy `agent-codebase.apk` to the phone/emulator.
 2. Sideload it (Android may ask you to allow installs from the file manager/browser used).
 3. Package: `com.agentcodebase.app`
-4. Version: `1.0` (`versionCode=1`)
+4. Version: `1.1` (`versionCode=2`)
 5. Minimum Android SDK: 24 · Target SDK: 34
 
 The APK is debug-signed with `android-app/debug.keystore` for local sideloading. Verification output from the final build:
@@ -29,14 +29,16 @@ python3 agent_codebase.py serve
 
 Then in the app:
 
-- **Android emulator:** leave the default URL as `http://10.0.2.2:8765` and tap **Connect**. (`10.0.2.2` is the emulator's alias for the host machine.)
-- **Physical phone:** keep phone and computer on the same trusted Wi-Fi/LAN, find the computer's LAN IP, and enter `http://<computer-lan-ip>:8765`, then tap **Connect**.
+- **Same Wi-Fi/LAN (physical phone):** keep the phone and computer on the same trusted Wi-Fi. The app auto-connects on launch by broadcasting a UDP discovery packet to the agent server's discovery responder (UDP `8766`); the server replies with its HTTP URL and the app connects. You can also tap **Connect this agent** to re-run discovery.
+- **Android emulator:** discovery also tries the emulator host alias; manual fallback is `http://10.0.2.2:8765`. (`10.0.2.2` is the emulator's alias for the host machine.)
+- **Manual fallback:** enter `http://<computer-lan-ip>:8765` and tap **Connect this agent**.
 - Select an agent, tap **Run selected agent**, and read the job log in the app.
 
 API used by the app:
 
 | Endpoint | Purpose |
 |---|---|
+| UDP `8766` discovery | App finds the server on the LAN and receives its HTTP URL |
 | `GET /api/health` | Server health + agent ids |
 | `GET /api/agents` | List registry entries and access levels |
 | `POST /api/run` with `{"id":"alpha-stealth"}` | Start a local agent job |
